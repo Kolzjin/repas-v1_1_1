@@ -163,6 +163,19 @@
     font-size:1rem; width:32px; height:32px; border-radius:50%; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;}
   .cfg-label{display:block; color:var(--chalk-dim); font-size:.8rem; margin:10px 0 5px;}
   .cfg-row{display:flex; gap:8px; align-items:center;}
+  .help-btn{background:var(--board-2); border:1px solid var(--line); color:var(--chalk-dim);
+    font:inherit; font-weight:600; font-size:.85rem; width:38px; height:38px; border-radius:8px;
+    cursor:pointer; flex:none; display:inline-flex; align-items:center; justify-content:center; transition:.15s;}
+  .help-btn:hover,.help-btn.active{border-color:var(--mustard); color:var(--mustard);}
+  .api-help-box{margin-top:10px; padding:12px; background:var(--board-2); border:1px solid var(--line);
+    border-radius:10px; font-size:.82rem; line-height:1.45; color:var(--chalk-dim);}
+  .api-help-box ol{margin:6px 0 10px 18px; padding:0; color:var(--chalk);}
+  .api-help-box li{margin-bottom:5px;}
+  .api-help-box a{color:var(--mustard); text-decoration:underline;}
+  .api-help-box code{background:var(--board); padding:1px 5px; border-radius:4px; color:var(--chalk);}
+  .api-help-quick{display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px;}
+  .modal-version{margin-top:14px; padding-top:10px; border-top:1px solid var(--line);
+    text-align:center; font-size:.72rem; color:var(--chalk-dim); opacity:.8;}
   .conn-btn{background:var(--board-2); border:1px solid var(--mustard); color:var(--mustard);
     font:inherit; font-weight:600; font-size:.85rem; padding:0 14px; height:38px; border-radius:8px;
     cursor:pointer; white-space:nowrap; flex:none; transition:.15s;}
@@ -307,7 +320,21 @@
     <label class="cfg-label" for="cfgKey">Clé API Google AI Studio (Gemini)</label>
     <div class="cfg-row">
       <input id="cfgKey" type="password" class="thaw-input" placeholder="AIza…" autocomplete="off">
+      <button type="button" class="help-btn" id="cfgApiHelpBtn" title="Comment obtenir une clé API Gemini" aria-label="Aide clé API" aria-expanded="false">?</button>
       <button type="button" class="conn-btn" id="cfgTestConn">Connexion</button>
+    </div>
+    <div class="api-help-box" id="cfgApiHelpBox" style="display:none;">
+      <strong style="color:var(--chalk);">Obtenir une clé API Gemini</strong>
+      <ol>
+        <li>Ouvrez <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio — API keys</a> et connectez-vous avec votre compte Google.</li>
+        <li>Cliquez sur <strong>Create API key</strong> (ou <em>Créer une clé API</em>), puis copiez la clé commençant par <code>AIza…</code>.</li>
+        <li>Collez-la dans le champ ci-dessus, cliquez sur <strong>Connexion</strong> pour vérifier, puis <strong>Enregistrer</strong>.</li>
+      </ol>
+      <div>La clé reste enregistrée localement sur cet appareil et n'est envoyée qu'à l'API Gemini.</div>
+      <div class="api-help-quick">
+        <button type="button" class="mini-btn" id="cfgPasteFromClip">Coller depuis le presse-papiers</button>
+        <button type="button" class="mini-btn" id="cfgToggleKeyVis">Afficher / masquer</button>
+      </div>
     </div>
     <p class="io-status" id="connStatus" style="margin-top:8px;"></p>
 
@@ -341,6 +368,7 @@
       <button class="pill-btn" id="cfgSave">Enregistrer</button>
     </div>
     <p class="io-status" id="cfgSaveStatus"></p>
+    <div class="modal-version" id="appVersionLabel">v1.1.2</div>
   </div>
 </div>
 
@@ -1574,8 +1602,43 @@ async function syncDeals(customMerchants){
   }
   btn.disabled = false;
 }
+const APP_VERSION = 'v1.1.2';
+const versionEl = document.getElementById('appVersionLabel');
+if(versionEl) versionEl.textContent = APP_VERSION;
+
 const settingsModal = document.getElementById('settingsModal');
 const cfgKeyInput = document.getElementById('cfgKey');
+const cfgApiHelpBtn = document.getElementById('cfgApiHelpBtn');
+const cfgApiHelpBox = document.getElementById('cfgApiHelpBox');
+const cfgPasteFromClipBtn = document.getElementById('cfgPasteFromClip');
+const cfgToggleKeyVisBtn = document.getElementById('cfgToggleKeyVis');
+
+if(cfgApiHelpBtn && cfgApiHelpBox){
+  cfgApiHelpBtn.addEventListener('click', () => {
+    const nextOpen = cfgApiHelpBox.style.display === 'none';
+    cfgApiHelpBox.style.display = nextOpen ? '' : 'none';
+    cfgApiHelpBtn.classList.toggle('active', nextOpen);
+    cfgApiHelpBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  });
+}
+if(cfgPasteFromClipBtn){
+  cfgPasteFromClipBtn.addEventListener('click', async () => {
+    try{
+      const clip = (await navigator.clipboard.readText() || '').trim();
+      if(!clip){ setConnState('error', 'Presse-papiers vide.'); return; }
+      cfgKeyInput.value = clip;
+      cfgKeyInput.dispatchEvent(new Event('input'));
+      setConnState('idle', 'Clé collée depuis le presse-papiers. Cliquez sur Connexion pour tester.');
+    }catch(e){
+      setConnState('error', 'Accès au presse-papiers refusé : collez manuellement (Ctrl+V / appui long).');
+    }
+  });
+}
+if(cfgToggleKeyVisBtn){
+  cfgToggleKeyVisBtn.addEventListener('click', () => {
+    cfgKeyInput.type = cfgKeyInput.type === 'password' ? 'text' : 'password';
+  });
+}
 document.getElementById('settingsBtn').addEventListener('click', () => {
   cfgKeyInput.value = apiKey();
   draftStores = parseMerchants(cfg().merchant);
