@@ -380,7 +380,7 @@
       <button class="pill-btn" id="cfgSave">Enregistrer</button>
     </div>
     <p class="io-status" id="cfgSaveStatus"></p>
-    <div class="modal-version" id="appVersionLabel">v1.1.3</div>
+    <div class="modal-version" id="appVersionLabel">v1.1.5</div>
   </div>
 </div>
 
@@ -543,26 +543,98 @@ const groceryList = document.getElementById('groceryList');
 const groceryInput = document.getElementById('groceryInput');
 const expandedGroceryDeals = new Set();
 
+// Dictionnaire d'équivalences / variantes culinaires pour faire remonter des formats pertinents
+// (ex. "jambon" -> jambon picnic, jambon tranche, jambon hache, jambonneau, etc.)
+const DEAL_EQUIVALENTS = {
+  'jambon': ['jambon', 'jambonneau', 'picnic', 'tranche', 'hache', 'fume', 'foret noire', 'epaule de porc'],
+  'poulet': ['poulet', 'poitrine', 'pilon', 'cuisson', 'aile', 'haut de cuisse', 'volaille'],
+  'boeuf': ['boeuf', 'bifteck', 'roti', 'hache', 'ragout', 'entrecote'],
+  'porc': ['porc', 'cotelette', 'longe', 'roti', 'jambon', 'jambonneau', 'saucisse', 'bacon', 'picnic'],
+  'tomate': ['tomate', 'cerise', 'grappe', 'vigne', 'conserve', 'dattes', 'roma'],
+  'pomme': ['pomme', 'cortland', 'mcintosh', 'honeycrisp', 'gala', 'fuji', 'empire', 'spartan'],
+  'fromage': ['fromage', 'cheddar', 'mozzarella', 'suisse', 'feta', 'parmesan', 'rapee', 'tranche'],
+  'pain': ['pain', 'baguette', 'ciabatta', 'tortilla', 'pita', 'brioche', 'bagel', 'mie'],
+  'pate': ['pate', 'spaghetti', 'penne', 'fusilli', 'macaroni', 'linguine', 'rigatoni', 'nouille'],
+  'yogourt': ['yogourt', 'yaourt', 'grec'],
+  'lait': ['lait', 'boisson'],
+  'creme': ['creme', 'legere', 'fleurette', 'sure']
+};
+
+function expandQueryTerms(normQuery){
+  const baseTokens = normQuery.split(' ').filter(t => t.length >= 2);
+  const terms = new Set(baseTokens);
+  baseTokens.forEach(tok => {
+    const eqList = DEAL_EQUIVALENTS[tok];
+    if(eqList){
+      eqList.forEach(eq => {
+        norm(eq).split(' ').filter(w => w.length >= 2).forEach(w => terms.add(w));
+      });
+    }
+    Object.keys(DEAL_EQUIVALENTS).forEach(k => {
+      if(tok.includes(k) || k.includes(tok)){
+        terms.add(norm(k));
+        DEAL_EQUIVALENTS[k].forEach(eq => {
+          norm(eq).split(' ').filter(w => w.length >= 2).forEach(w => terms.add(w));
+        });
+      }
+    });
+  });
+  return { baseTokens, allTerms: Array.from(terms) };
+}
+
+function scoreDealRelevance(normQuery, baseTokens, allTerms, dealItemNorm){
+  if(!normQuery || !dealItemNorm) return 0;
+  const dealTokens = dealItemNorm.split(' ').filter(Boolean);
+  let score = 0;
+
+  if(dealItemNorm === normQuery) score += 100;
+  else if(dealItemNorm.startsWith(normQuery + ' ') || normQuery.startsWith(dealItemNorm + ' ')) score += 75;
+  else if(dealItemNorm.includes(normQuery) || normQuery.includes(dealItemNorm)) score += 60;
+
+  for(const bt of baseTokens){
+    if(bt.length < 2) continue;
+    const exactWord = dealTokens.includes(bt);
+    const stemMatch = dealTokens.some(dt => dt.length >= 3 && bt.length >= 3 && (dt.startsWith(bt) || bt.startsWith(dt)));
+    if(exactWord) score += 35;
+    else if(stemMatch) score += 25;
+  }
+
+  for(const term of allTerms){
+    if(baseTokens.includes(term)) continue;
+    if(dealTokens.includes(term) || dealItemNorm.includes(term)){
+      score += 18;
+    }
+  }
+
+  return score;
+}
+
+const MAX_SIMILAR_DEALS = 4;
+const MIN_RELEVANCE_SCORE = 25;
+
 function findSimilarDealsForItem(name){
   const d = dealsActive();
   const n = norm(name);
-  if(!d || !Array.isArray(d.items) || n.length < 3) return [];
-  const tokens = n.split(' ').filter(t => t.length >= 3);
+  if(!d || !Array.isArray(d.items) || n.length < 2) return [];
+  const { baseTokens, allTerms } = expandQueryTerms(n);
+  if(!baseTokens.length) return [];
+
   const scored = [];
   const seen = new Set();
+
   d.items.forEach(x => {
     const m = norm(x.item);
     if(!m || seen.has(m)) return;
-    let match = m.includes(n) || n.includes(m);
-    if(!match && tokens.length){
-      match = tokens.some(tok => m.split(' ').some(mt => mt.includes(tok) || tok.includes(mt)));
-    }
-    if(match){
+    const rel = scoreDealRelevance(n, baseTokens, allTerms, m);
+    if(rel >= MIN_RELEVANCE_SCORE){
       seen.add(m);
-      scored.push(x);
+      const sBonus = typeof x.score === 'number' ? x.score : 0;
+      scored.push({ item: x, rel, sBonus });
     }
   });
-  return scored.slice(0, 6);
+
+  scored.sort((a, b) => (b.rel - a.rel) || (b.sBonus - a.sBonus) || String(a.item.item).localeCompare(String(b.item.item), 'fr'));
+  return scored.slice(0, MAX_SIMILAR_DEALS).map(entry => entry.item);
 }
 
 function groceryRowHtml(it){
@@ -1695,7 +1767,7 @@ async function syncDeals(customMerchants){
   }
   btn.disabled = false;
 }
-const APP_VERSION = 'v1.1.3';
+const APP_VERSION = 'v1.1.5';
 const versionEl = document.getElementById('appVersionLabel');
 if(versionEl) versionEl.textContent = APP_VERSION;
 
