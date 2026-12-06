@@ -111,6 +111,18 @@
   .alt-row .box{width:16px; height:16px;}
   .alt-empty{margin:0 0 8px 32px; color:var(--chalk-dim); font-size:.78rem;}
   .ing-alt-alert{display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:999px; background:var(--mustard); color:#2B2B24; font-weight:700; font-size:.76rem; margin-left:6px; vertical-align:middle; flex:none;}
+  .groc-block{border-bottom:1px solid var(--line); padding-bottom:6px;}
+  .groc-block .item-row{border-bottom:none;}
+  .groc-deals-toggle{display:inline-flex; align-items:center; gap:5px; margin:0 0 6px 32px; background:none; border:none;
+    color:var(--chalk-dim); font:inherit; font-size:.76rem; text-decoration:underline; cursor:pointer; padding:0;}
+  .groc-deals-toggle:hover{color:var(--chalk);}
+  .groc-deals-drawer{margin:0 0 8px 32px; padding:8px 10px; background:var(--board-2); border:1px solid var(--line); border-radius:8px;}
+  .groc-deal-opt{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid rgba(74,74,62,.35); font-size:.84rem;}
+  .groc-deal-opt:last-child{border-bottom:none;}
+  .groc-deal-meta{display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0;}
+  .groc-deal-use{background:var(--sage); border:none; color:#20291d; font:inherit; font-weight:600; font-size:.74rem;
+    padding:3px 9px; border-radius:6px; cursor:pointer; white-space:nowrap; flex:none;}
+  .groc-deal-use.on{background:var(--board); border:1px solid var(--sage); color:var(--sage);}
   .alt-deal-price{color:var(--sage); font-weight:600; font-size:.82rem; margin-left:6px; white-space:nowrap;}
   .ing-deal-price{color:var(--sage); font-weight:600; font-size:.82rem; margin-left:6px; white-space:nowrap;}
   .grocery-add-row{display:flex; gap:8px; margin-bottom:6px;}
@@ -368,7 +380,7 @@
       <button class="pill-btn" id="cfgSave">Enregistrer</button>
     </div>
     <p class="io-status" id="cfgSaveStatus"></p>
-    <div class="modal-version" id="appVersionLabel">v1.1.2</div>
+    <div class="modal-version" id="appVersionLabel">v1.1.3</div>
   </div>
 </div>
 
@@ -529,18 +541,77 @@ tabs.deals.addEventListener('click', () => switchTab('deals'));
 // ---------- Grocery tab ----------
 const groceryList = document.getElementById('groceryList');
 const groceryInput = document.getElementById('groceryInput');
+const expandedGroceryDeals = new Set();
+
+function findSimilarDealsForItem(name){
+  const d = dealsActive();
+  const n = norm(name);
+  if(!d || !Array.isArray(d.items) || n.length < 3) return [];
+  const tokens = n.split(' ').filter(t => t.length >= 3);
+  const scored = [];
+  const seen = new Set();
+  d.items.forEach(x => {
+    const m = norm(x.item);
+    if(!m || seen.has(m)) return;
+    let match = m.includes(n) || n.includes(m);
+    if(!match && tokens.length){
+      match = tokens.some(tok => m.split(' ').some(mt => mt.includes(tok) || tok.includes(mt)));
+    }
+    if(match){
+      seen.add(m);
+      scored.push(x);
+    }
+  });
+  return scored.slice(0, 6);
+}
+
 function groceryRowHtml(it){
+  const isManual = !!it.manual;
   const stBadge = it.store ? ` <span class="deal-store-label">(${escapeAttr(it.store)})</span>` : '';
+  if(!isManual){
+    return `
+      <div class="item-row ${it.bought ? 'bought' : ''}">
+        <label class="item-check">
+          <input type="checkbox" data-id="${it.id}" ${it.bought ? 'checked' : ''}>
+          <span class="box"></span>
+        </label>
+        <span class="item-text" data-edit="${it.id}">${escapeAttr(it.item)}${stBadge}</span>${dealTag(it.item)}
+        <button class="item-remove" data-remove="${it.id}">×</button>
+      </div>`;
+  }
+  const simDeals = findSimilarDealsForItem(it.item);
+  const hasSim = simDeals.length > 0;
+  const isOpen = expandedGroceryDeals.has(it.id);
+  const alertBadge = hasSim ? `<span class="ing-alt-alert" title="Rabais similaires disponibles">!</span>` : '';
+  const drawerHtml = (hasSim && isOpen) ? `
+    <div class="groc-deals-drawer">
+      ${simDeals.map(sd => {
+        const alreadyIn = hasItem(sd.item, it.id);
+        const storeTxt = sd.store ? ` · ${escapeAttr(sd.store)}` : '';
+        return `<div class="groc-deal-opt">
+          <div class="groc-deal-meta">
+            <span>${escapeAttr(sd.item)}</span>
+            <span class="alt-deal-price">${escapeAttr(sd.price)}${storeTxt}</span>
+          </div>
+          <button type="button" class="groc-deal-use ${alreadyIn ? 'on' : ''}" data-usedeal="${escapeAttr(sd.item)}" data-usedealstore="${escapeAttr(sd.store || '')}">${alreadyIn ? 'Ajouté ✓' : '+ Utiliser'}</button>
+        </div>`;
+      }).join('')}
+    </div>` : '';
   return `
-    <div class="item-row ${it.bought ? 'bought' : ''}">
-      <label class="item-check">
-        <input type="checkbox" data-id="${it.id}" ${it.bought ? 'checked' : ''}>
-        <span class="box"></span>
-      </label>
-      <span class="item-text" data-edit="${it.id}">${escapeAttr(it.item)}${stBadge}</span>${dealTag(it.item)}
-      <button class="item-remove" data-remove="${it.id}">×</button>
+    <div class="groc-block">
+      <div class="item-row ${it.bought ? 'bought' : ''}">
+        <label class="item-check">
+          <input type="checkbox" data-id="${it.id}" ${it.bought ? 'checked' : ''}>
+          <span class="box"></span>
+        </label>
+        <span class="item-text" data-edit="${it.id}">${escapeAttr(it.item)}${stBadge}${alertBadge}</span>
+        <button class="item-remove" data-remove="${it.id}">×</button>
+      </div>
+      ${hasSim ? `<button type="button" class="groc-deals-toggle" data-toggledrawer="${it.id}">${isOpen ? 'Masquer les rabais en spécial' : 'Voir les rabais en spécial (' + simDeals.length + ')'}</button>` : ''}
+      ${drawerHtml}
     </div>`;
 }
+
 function renderGrocery(){
   if(state.groceries.length === 0){
     groceryList.innerHTML = '<p class="idea-empty">Votre liste est vide. Ajoutez des articles ci-dessus, depuis une idée de repas ou depuis les Essentiels.</p>';
@@ -586,12 +657,13 @@ function dedupeGroceries(){
   if(state.groceries.length !== before) save();
 }
 dedupeGroceries();
-function addGroceryItem(text, store){
+function addGroceryItem(text, store, opts){
   const t = String(text || '').trim();
   if(!t) return 'empty';
   if(hasItem(t)) return 'dup';
   const st = store ? String(store).trim() : '';
-  state.groceries.push({ id: uid(), item: t, bought: false, store: st });
+  const manual = !!(opts && opts.manual);
+  state.groceries.push({ id: uid(), item: t, bought: false, store: st, manual });
   save();
   return 'added';
 }
@@ -600,7 +672,7 @@ function flashDup(){
   setTimeout(() => { groceryInput.placeholder = 'Ajouter un article'; }, 2200);
 }
 function manualAdd(){
-  const r = addGroceryItem(groceryInput.value);
+  const r = addGroceryItem(groceryInput.value, '', { manual: true });
   groceryInput.value = ''; renderGrocery();
   if(r === 'dup') flashDup();
 }
@@ -612,8 +684,29 @@ groceryList.addEventListener('change', e => {
   if(it){ it.bought = e.target.checked; save(); renderGrocery(); }
 });
 groceryList.addEventListener('click', e => {
+  const toggleDrawerBtn = e.target.closest('[data-toggledrawer]');
+  if(toggleDrawerBtn){
+    const id = toggleDrawerBtn.dataset.toggledrawer;
+    expandedGroceryDeals.has(id) ? expandedGroceryDeals.delete(id) : expandedGroceryDeals.add(id);
+    renderGrocery();
+    return;
+  }
+  const useDealBtn = e.target.closest('[data-usedeal]');
+  if(useDealBtn){
+    const dealName = useDealBtn.dataset.usedeal;
+    const dealStore = useDealBtn.dataset.usedealstore || '';
+    if(!hasItem(dealName)){
+      addGroceryItem(dealName, dealStore, { manual: false });
+      renderGrocery();
+    }
+    return;
+  }
   const removeId = e.target.dataset.remove;
-  if(removeId){ state.groceries = state.groceries.filter(g => g.id !== removeId); save(); renderGrocery(); return; }
+  if(removeId){
+    expandedGroceryDeals.delete(removeId);
+    state.groceries = state.groceries.filter(g => g.id !== removeId);
+    save(); renderGrocery(); return;
+  }
   const editSpan = e.target.closest('[data-edit]');
   if(editSpan) startEditGroceryItem(editSpan);
 });
@@ -1602,7 +1695,7 @@ async function syncDeals(customMerchants){
   }
   btn.disabled = false;
 }
-const APP_VERSION = 'v1.1.2';
+const APP_VERSION = 'v1.1.3';
 const versionEl = document.getElementById('appVersionLabel');
 if(versionEl) versionEl.textContent = APP_VERSION;
 
