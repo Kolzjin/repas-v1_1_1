@@ -380,7 +380,7 @@
       <button class="pill-btn" id="cfgSave">Enregistrer</button>
     </div>
     <p class="io-status" id="cfgSaveStatus"></p>
-    <div class="modal-version" id="appVersionLabel">v1.1.5</div>
+    <div class="modal-version" id="appVersionLabel">v1.1.7</div>
   </div>
 </div>
 
@@ -665,7 +665,7 @@ function groceryRowHtml(it){
             <span>${escapeAttr(sd.item)}</span>
             <span class="alt-deal-price">${escapeAttr(sd.price)}${storeTxt}</span>
           </div>
-          <button type="button" class="groc-deal-use ${alreadyIn ? 'on' : ''}" data-usedeal="${escapeAttr(sd.item)}" data-usedealstore="${escapeAttr(sd.store || '')}">${alreadyIn ? 'Ajouté ✓' : '+ Utiliser'}</button>
+          <button type="button" class="groc-deal-use ${alreadyIn ? 'on' : ''}" data-srcid="${it.id}" data-usedeal="${escapeAttr(sd.item)}" data-usedealstore="${escapeAttr(sd.store || '')}">${alreadyIn ? 'Dans la liste ✓' : '+ Utiliser'}</button>
         </div>`;
       }).join('')}
     </div>` : '';
@@ -765,10 +765,20 @@ groceryList.addEventListener('click', e => {
   }
   const useDealBtn = e.target.closest('[data-usedeal]');
   if(useDealBtn){
+    const srcId = useDealBtn.dataset.srcid;
     const dealName = useDealBtn.dataset.usedeal;
-    const dealStore = useDealBtn.dataset.usedealstore || '';
-    if(!hasItem(dealName)){
-      addGroceryItem(dealName, dealStore, { manual: false });
+    const dealStore = (useDealBtn.dataset.usedealstore || '').trim();
+    const orig = state.groceries.find(g => g.id === srcId);
+    if(orig){
+      expandedGroceryDeals.delete(srcId);
+      if(hasItem(dealName, srcId)){
+        state.groceries = state.groceries.filter(g => g.id !== srcId);
+      } else {
+        orig.item = dealName;
+        orig.store = dealStore;
+        orig.manual = false;
+      }
+      save();
       renderGrocery();
     }
     return;
@@ -863,7 +873,7 @@ function importFromText(raw){
     if(!name) return;
     if(hasItem(name)){ dup++; return; }
     const flag = (r[1] || '').trim().toLowerCase();
-    state.groceries.push({ id: uid(), item: name, bought: ['oui', '1', 'true', 'vrai', 'x', 'yes', '✓'].includes(flag) });
+    state.groceries.push({ id: uid(), item: name, bought: ['oui', '1', 'true', 'vrai', 'x', 'yes', '✓'].includes(flag), store: '', manual: true });
     added++;
   });
   save(); renderGrocery();
@@ -942,7 +952,7 @@ essentialsList.addEventListener('click', e => {
     const es = state.essentials.find(x => x.id === toggleBtn.dataset.toggleessential);
     if(es){
       if(hasItem(es.item)) state.groceries = state.groceries.filter(g => norm(g.item) !== norm(es.item));
-      else addGroceryItem(es.item);
+      else addGroceryItem(es.item, '', { manual: true });
       save(); renderEssentials();
     }
     return;
@@ -1767,7 +1777,7 @@ async function syncDeals(customMerchants){
   }
   btn.disabled = false;
 }
-const APP_VERSION = 'v1.1.5';
+const APP_VERSION = 'v1.1.7';
 const versionEl = document.getElementById('appVersionLabel');
 if(versionEl) versionEl.textContent = APP_VERSION;
 
@@ -2053,9 +2063,16 @@ function renderChecklist(container, entries, meal, onDone, withAlts){
   });
   container.querySelector('[data-offerdone="add"]').addEventListener('click', () => {
     const checked = [...container.querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
+    const dealValues = new Set(
+      resolvedEntries.flatMap(e => [
+        e.directDeal ? norm(e.directDeal.item) : null,
+        ...e.dealAlts.map(d => norm(d.item))
+      ]).filter(Boolean)
+    );
     let n = 0; checked.forEach(v => {
-      const mDeal = findDealMatch(v);
-      if(addGroceryItem(v, mDeal && mDeal.store ? mDeal.store : '') === 'added') n++;
+      const isExplicitDeal = dealValues.has(norm(v));
+      const mDeal = isExplicitDeal ? findDealMatch(v) : null;
+      if(addGroceryItem(v, mDeal && mDeal.store ? mDeal.store : '', { manual: !isExplicitDeal }) === 'added') n++;
     });
     save(); renderGrocery();
     if(onDone) onDone(true, n);
